@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTML to EPUB</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+<h2>HTML to EPUB</h2>
+<input type="file" id="file" accept=".html,.htm">
+
+<script>
+document.getElementById("file").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const doc = new DOMParser().parseFromString(await file.text(), "text/html");
+  doc.querySelectorAll("script").forEach(s => s.remove());
+
+  const title = file.name.replace(/\.html?$/i, "");
+  const safe = title.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const body = new XMLSerializer().serializeToString(doc.body);
+  const page = b => `<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<head><title>${safe}</title></head>${b}</html>`;
+
+  const zip = new JSZip();
+  zip.file("mimetype", "application/epub+zip"); // must be first
+  zip.file("META-INF/container.xml", `<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>`);
+  zip.file("content.opf", `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="id">urn:uuid:${crypto.randomUUID()}</dc:identifier>
+<dc:title>${safe}</dc:title>
+<dc:language>en</dc:language>
+<meta property="dcterms:modified">${new Date().toISOString().slice(0, 19)}Z</meta>
+</metadata>
+<manifest>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="ch1" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+</manifest>
+<spine><itemref idref="ch1"/></spine>
+</package>`);
+  zip.file("nav.xhtml", page('<body><nav epub:type="toc"><ol><li><a href="chapter.xhtml">Start</a></li></ol></nav></body>'));
+  zip.file("chapter.xhtml", page(body));
+
+  const blob = await zip.generateAsync({ type: "blob", mimeType: "application/epub+zip" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = title + ".epub";
+  a.click();
+  e.target.value = "";
+};
+</script>
+</body>
+</html>
